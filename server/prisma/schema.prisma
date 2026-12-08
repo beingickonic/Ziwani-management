@@ -1,0 +1,673 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  ADMIN
+  MANAGER
+  WORKER
+  DISPATCHER
+  CUSTOMER
+  DRIVER
+}
+
+enum UserStatus {
+  ACTIVE
+  PENDING
+  DISABLED
+  LOCKED
+}
+
+enum CategoryType {
+  INCOME
+  EXPENSE
+}
+
+enum HouseType {
+  LAYERS
+  BROILERS
+  CHICKS
+  BREEDERS
+}
+
+enum FlockCategory {
+  CHICKS
+  LAYERS
+  BROILERS
+  BREEDERS
+}
+
+enum FlockStatus {
+  ACTIVE
+  SOLD
+  CULLED
+  COMPLETED
+}
+
+enum IncubationStatus {
+  INCUBATING
+  HATCHED
+  CANCELLED
+}
+
+enum VaccinationStatus {
+  UPCOMING
+  COMPLETED
+  OVERDUE
+  SKIPPED
+}
+
+enum FinanceSourceType {
+  MANUAL
+  ORDER_PAYMENT
+  SUPPLIER_PAYMENT
+  FEED_RESTOCK
+}
+
+enum CustomerStatus {
+  ACTIVE
+  PENDING
+  SUSPENDED
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  DISPATCHED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+}
+
+enum PaymentMethod {
+  CASH
+  MPESA
+  BANK
+}
+
+enum DeliveryStatus {
+  ASSIGNED
+  LOADED
+  ON_THE_WAY
+  DELIVERED
+  FAILED
+}
+
+enum DeliveryFailReason {
+  CUSTOMER_NOT_HOME
+  WRONG_ADDRESS
+  CUSTOMER_REFUSED
+  VEHICLE_PROBLEM
+  OTHER
+}
+
+// ---------------------------------------------------------------------------
+// 1-3. Authentication & Finance Categories (Preserved Core Models)
+// ---------------------------------------------------------------------------
+
+model User {
+  id                 String     @id @default(cuid())
+  fullName           String
+  email              String     @unique
+  passwordHash       String
+  role               Role       @default(CUSTOMER)
+  status             UserStatus @default(PENDING)
+  mustChangePassword Boolean    @default(false)
+  failedAttempts     Int        @default(0)
+  lockedAt           DateTime?
+  lastLoginAt        DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  // Operational relations (explicitly named)
+  customerProfile       Customer?          @relation("UserCustomer")
+  driverProfile         DriverProfile?     @relation("UserDriverProfile")
+  weightRecords         WeightRecord[]     @relation("WeightRecordedBy")
+  mortalityRecords      MortalityRecord[]  @relation("MortalityRecordedBy")
+  eggCollections        EggCollection[]    @relation("EggRecordedBy")
+  incubationBatches     IncubationBatch[]  @relation("IncubationRecordedBy")
+  feedUsages            FeedUsage[]        @relation("FeedUsageRecordedBy")
+  feedRestocks          FeedRestock[]      @relation("FeedRestockRecordedBy")
+  vaccinations          Vaccination[]      @relation("VaccinationRecordedBy")
+  diseaseRecords        DiseaseRecord[]    @relation("DiseaseRecordedBy")
+  supplierDeliveries    SupplierDelivery[] @relation("SupplierDeliveryRecordedBy")
+  supplierPayments      SupplierPayment[]  @relation("SupplierPaymentRecordedBy")
+  financeEntries        FinanceEntry[]     @relation("FinanceCreatedBy")
+  auditLogs             AuditLog[]         @relation("AuditActor")
+  confirmedPayments     Payment[]          @relation("PaymentConfirmedBy")
+  driverDeliveries      Delivery[]         @relation("DeliveryDriver")
+  assignedDeliveries    Delivery[]         @relation("DeliveryAssignedBy")
+
+  @@index([role, status])
+}
+
+model LoginAttempt {
+  email        String   @id
+  failedCount  Int      @default(0)
+  lastFailedAt DateTime
+}
+
+model FinanceCategory {
+  id      String         @id @default(cuid())
+  name    String
+  type    CategoryType
+  entries FinanceEntry[]
+
+  @@unique([name, type])
+}
+
+// ---------------------------------------------------------------------------
+// 4-9. Poultry Houses, Flocks, Production & Hatchery
+// ---------------------------------------------------------------------------
+
+model House {
+  id        String    @id @default(cuid())
+  code      String    @unique
+  name      String
+  type      HouseType
+  capacity  Int
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  flocks         Flock[]
+  eggCollections EggCollection[]
+  feedUsages     FeedUsage[]
+  vaccinations   Vaccination[]
+}
+
+model Flock {
+  id           String        @id @default(cuid())
+  batchCode    String        @unique
+  breed        String
+  category     FlockCategory
+  dateOfBirth  DateTime
+  initialCount Int
+  currentCount Int
+  status       FlockStatus   @default(ACTIVE)
+  houseId      String?
+  notes        String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  house             House?            @relation(fields: [houseId], references: [id], onDelete: SetNull)
+  weightRecords     WeightRecord[]
+  mortalityRecords  MortalityRecord[]
+  eggCollections    EggCollection[]
+  incubationBatches IncubationBatch[]
+  feedUsages        FeedUsage[]
+  vaccinations      Vaccination[]
+  diseaseRecords    DiseaseRecord[]
+
+  @@index([houseId])
+  @@index([status, category])
+}
+
+model WeightRecord {
+  id             String   @id @default(cuid())
+  flockId        String
+  recordedAt     DateTime @default(now())
+  avgWeightGrams Int
+  sampleSize     Int
+  notes          String?
+  recordedById   String
+  createdAt      DateTime @default(now())
+
+  flock      Flock @relation(fields: [flockId], references: [id], onDelete: Cascade)
+  recordedBy User  @relation("WeightRecordedBy", fields: [recordedById], references: [id])
+
+  @@index([flockId, recordedAt])
+}
+
+model MortalityRecord {
+  id           String   @id @default(cuid())
+  flockId      String
+  recordedAt   DateTime @default(now())
+  count        Int
+  cause        String?
+  notes        String?
+  recordedById String
+  createdAt    DateTime @default(now())
+
+  flock      Flock @relation(fields: [flockId], references: [id], onDelete: Cascade)
+  recordedBy User  @relation("MortalityRecordedBy", fields: [recordedById], references: [id])
+
+  @@index([flockId, recordedAt])
+}
+
+model EggCollection {
+  id            String   @id @default(cuid())
+  houseId       String
+  flockId       String?
+  collectedDate DateTime
+  totalEggs     Int
+  fertileEggs   Int      @default(0)
+  brokenEggs    Int      @default(0)
+  notes         String?
+  recordedById  String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  house      House  @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  flock      Flock? @relation(fields: [flockId], references: [id], onDelete: SetNull)
+  recordedBy User   @relation("EggRecordedBy", fields: [recordedById], references: [id])
+
+  @@unique([houseId, collectedDate])
+  @@index([collectedDate])
+  @@index([flockId])
+}
+
+model IncubationBatch {
+  id                String           @id @default(cuid())
+  batchCode         String           @unique
+  flockId           String?
+  eggsSet           Int
+  setDate           DateTime
+  expectedHatchDate DateTime
+  hatchedCount      Int?
+  infertileCount    Int?
+  status            IncubationStatus @default(INCUBATING)
+  notes             String?
+  recordedById      String
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  flock      Flock? @relation(fields: [flockId], references: [id], onDelete: SetNull)
+  recordedBy User   @relation("IncubationRecordedBy", fields: [recordedById], references: [id])
+
+  @@index([status, expectedHatchDate])
+}
+
+// ---------------------------------------------------------------------------
+// 10-12. Feed Inventory & Movements
+// ---------------------------------------------------------------------------
+
+model FeedStock {
+  id             String   @id @default(cuid())
+  name           String   @unique
+  feedType       String
+  quantityKg     Float    @default(0)
+  reorderLevelKg Float    @default(0)
+  unitCostKes    Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  usages   FeedUsage[]
+  restocks FeedRestock[]
+}
+
+model FeedUsage {
+  id           String   @id @default(cuid())
+  feedStockId  String
+  houseId      String?
+  flockId      String?
+  quantityKg   Float
+  usedAt       DateTime @default(now())
+  notes        String?
+  recordedById String
+  createdAt    DateTime @default(now())
+
+  feedStock  FeedStock @relation(fields: [feedStockId], references: [id], onDelete: Restrict)
+  house      House?    @relation(fields: [houseId], references: [id], onDelete: SetNull)
+  flock      Flock?    @relation(fields: [flockId], references: [id], onDelete: SetNull)
+  recordedBy User      @relation("FeedUsageRecordedBy", fields: [recordedById], references: [id])
+
+  @@index([feedStockId, usedAt])
+  @@index([houseId])
+  @@index([flockId])
+}
+
+model FeedRestock {
+  id             String   @id @default(cuid())
+  feedStockId    String
+  supplierId     String?
+  quantityKg     Float
+  totalCostKes   Int
+  restockedAt    DateTime @default(now())
+  financeEntryId String?  @unique
+  notes          String?
+  recordedById   String
+  createdAt      DateTime @default(now())
+
+  feedStock    FeedStock     @relation(fields: [feedStockId], references: [id], onDelete: Restrict)
+  supplier     Supplier?     @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  financeEntry FinanceEntry? @relation("FeedRestockFinance", fields: [financeEntryId], references: [id], onDelete: SetNull)
+  recordedBy   User          @relation("FeedRestockRecordedBy", fields: [recordedById], references: [id])
+
+  @@index([feedStockId, restockedAt])
+  @@index([supplierId])
+}
+
+// ---------------------------------------------------------------------------
+// 13-15. Health, Vaccinations & Medicine Stock
+// ---------------------------------------------------------------------------
+
+model MedicineStock {
+  id           String    @id @default(cuid())
+  name         String    @unique
+  unit         String
+  quantity     Float     @default(0)
+  reorderLevel Float     @default(0)
+  expiryDate   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  vaccinations   Vaccination[]
+  diseaseRecords DiseaseRecord[]
+
+  @@index([expiryDate])
+}
+
+model Vaccination {
+  id             String            @id @default(cuid())
+  flockId        String
+  houseId        String?
+  medicineId     String?
+  vaccineName    String
+  scheduledDate  DateTime
+  administeredAt DateTime?
+  status         VaccinationStatus @default(UPCOMING)
+  notes          String?
+  recordedById   String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  flock      Flock          @relation(fields: [flockId], references: [id], onDelete: Cascade)
+  house      House?         @relation(fields: [houseId], references: [id], onDelete: SetNull)
+  medicine   MedicineStock? @relation(fields: [medicineId], references: [id], onDelete: SetNull)
+  recordedBy User?          @relation("VaccinationRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([status, scheduledDate])
+  @@index([flockId])
+  @@index([houseId])
+}
+
+model DiseaseRecord {
+  id             String   @id @default(cuid())
+  flockId        String
+  medicineId     String?
+  diagnosis      String
+  affectedCount  Int
+  treatmentNotes String?
+  recordedAt     DateTime @default(now())
+  recordedById   String
+  createdAt      DateTime @default(now())
+
+  flock      Flock          @relation(fields: [flockId], references: [id], onDelete: Cascade)
+  medicine   MedicineStock? @relation(fields: [medicineId], references: [id], onDelete: SetNull)
+  recordedBy User           @relation("DiseaseRecordedBy", fields: [recordedById], references: [id])
+
+  @@index([flockId, recordedAt])
+}
+
+// ---------------------------------------------------------------------------
+// 16-18. Suppliers
+// ---------------------------------------------------------------------------
+
+model Supplier {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  phone     String
+  email     String?
+  category  String
+  rating    Int?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  deliveries   SupplierDelivery[]
+  payments     SupplierPayment[]
+  feedRestocks FeedRestock[]
+}
+
+model SupplierDelivery {
+  id             String   @id @default(cuid())
+  supplierId     String
+  reference      String
+  itemsSummary   String
+  totalAmountKes Int
+  deliveredAt    DateTime @default(now())
+  rating         Int?
+  notes          String?
+  recordedById   String
+  createdAt      DateTime @default(now())
+
+  supplier Supplier          @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  payments SupplierPayment[]
+  recordedBy User            @relation("SupplierDeliveryRecordedBy", fields: [recordedById], references: [id])
+
+  @@index([supplierId, deliveredAt])
+}
+
+model SupplierPayment {
+  id                 String        @id @default(cuid())
+  supplierId         String
+  supplierDeliveryId String?
+  amountKes          Int
+  method             PaymentMethod
+  reference          String?
+  paidAt             DateTime      @default(now())
+  financeEntryId     String?       @unique
+  notes              String?
+  recordedById       String
+  createdAt          DateTime      @default(now())
+
+  supplier         Supplier          @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  supplierDelivery SupplierDelivery? @relation(fields: [supplierDeliveryId], references: [id], onDelete: SetNull)
+  financeEntry     FinanceEntry?     @relation("SupplierPaymentFinance", fields: [financeEntryId], references: [id], onDelete: SetNull)
+  recordedBy       User              @relation("SupplierPaymentRecordedBy", fields: [recordedById], references: [id])
+
+  @@index([supplierId, paidAt])
+}
+
+// ---------------------------------------------------------------------------
+// 19-21. Finance Ledger, Audit Log & Farm Settings
+// ---------------------------------------------------------------------------
+
+model FinanceEntry {
+  id          String            @id @default(cuid())
+  categoryId  String
+  type        CategoryType
+  amountKes   Int
+  description String
+  entryDate   DateTime          @default(now())
+  sourceType  FinanceSourceType @default(MANUAL)
+  sourceId    String?
+  createdById String
+  createdAt   DateTime          @default(now())
+
+  category        FinanceCategory  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdBy       User             @relation("FinanceCreatedBy", fields: [createdById], references: [id])
+  orderPayment    Payment?         @relation("OrderPaymentFinance")
+  supplierPayment SupplierPayment? @relation("SupplierPaymentFinance")
+  feedRestock     FeedRestock?     @relation("FeedRestockFinance")
+
+  @@index([type, entryDate])
+  @@index([categoryId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String?
+  details    String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+model FarmSettings {
+  id                   String   @id @default("default")
+  farmName             String   @default("Ziwani Farm")
+  location             String   @default("Thika")
+  lowFeedThresholdDays Int      @default(3)
+  loyaltyPointsPerKes  Int      @default(100)
+  updatedAt            DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// 22-26. Customers, Orders, Payments & Offers
+// ---------------------------------------------------------------------------
+
+model Customer {
+  id            String         @id @default(cuid())
+  userId        String?        @unique
+  name          String
+  phone         String
+  town          String
+  address       String?
+  loyaltyPoints Int            @default(0)
+  status        CustomerStatus @default(PENDING)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  user   User?   @relation("UserCustomer", fields: [userId], references: [id], onDelete: SetNull)
+  orders Order[]
+
+  @@index([status, town])
+}
+
+model Order {
+  id             String        @id @default(cuid())
+  orderNumber    String        @unique
+  customerId     String
+  status         OrderStatus   @default(PENDING)
+  paymentStatus  PaymentStatus @default(UNPAID)
+  totalAmountKes Int
+  scheduledFor   DateTime?
+  deliveredAt    DateTime?
+  notes          String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  customer   Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  items      OrderItem[]
+  payments   Payment[]
+  deliveries Delivery[]
+
+  @@index([customerId, createdAt])
+  @@index([status, scheduledFor])
+}
+
+model OrderItem {
+  id           String @id @default(cuid())
+  orderId      String
+  productName  String
+  quantity     Int
+  unit         String @default("units")
+  unitPriceKes Int
+  lineTotalKes Int
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+model Payment {
+  id             String        @id @default(cuid())
+  orderId        String
+  amountKes      Int
+  method         PaymentMethod
+  reference      String?
+  confirmed      Boolean       @default(false)
+  confirmedById  String?
+  confirmedAt    DateTime?
+  financeEntryId String?       @unique
+  createdAt      DateTime      @default(now())
+
+  order        Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  confirmedBy  User?         @relation("PaymentConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
+  financeEntry FinanceEntry? @relation("OrderPaymentFinance", fields: [financeEntryId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, confirmed])
+}
+
+model Offer {
+  id              String   @id @default(cuid())
+  title           String
+  description     String
+  discountPercent Int?
+  validFrom       DateTime
+  validTo         DateTime
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([isActive, validTo])
+}
+
+// ---------------------------------------------------------------------------
+// 27-29. Dispatch, Vehicles & Deliveries
+// ---------------------------------------------------------------------------
+
+model Vehicle {
+  id            String   @id @default(cuid())
+  plate         String   @unique
+  model         String
+  capacityNotes String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  defaultDrivers DriverProfile[]
+  deliveries     Delivery[]
+}
+
+model DriverProfile {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  licenseNumber    String?
+  phone            String
+  defaultVehicleId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user           User     @relation("UserDriverProfile", fields: [userId], references: [id], onDelete: Cascade)
+  defaultVehicle Vehicle? @relation(fields: [defaultVehicleId], references: [id], onDelete: SetNull)
+}
+
+model Delivery {
+  id            String              @id @default(cuid())
+  orderId       String
+  driverId      String
+  vehicleId     String?
+  assignedById  String
+  status        DeliveryStatus      @default(ASSIGNED)
+  scheduledFor  DateTime
+  loadedAt      DateTime?
+  startedAt     DateTime?
+  deliveredAt   DateTime?
+  recipientName String?
+  failedReason  DeliveryFailReason?
+  notes         String?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  driver     User     @relation("DeliveryDriver", fields: [driverId], references: [id], onDelete: Restrict)
+  vehicle    Vehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  assignedBy User     @relation("DeliveryAssignedBy", fields: [assignedById], references: [id], onDelete: Restrict)
+
+  @@index([driverId, status, scheduledFor])
+  @@index([orderId, status])
+  @@index([status, scheduledFor])
+}

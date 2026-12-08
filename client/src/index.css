@@ -1,0 +1,71 @@
+@import "@fontsource/public-sans/400.css";
+@import "@fontsource/public-sans/500.css";
+@import "@fontsource/public-sans/600.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-paper: #F5F6F3;
+  --color-surface: #FFFFFF;
+  --color-ink: #17211B;
+  --color-muted: #5E6A62;
+  --color-rule: #D9DDD6;
+  --color-pine: #2F5D44;
+  --color-pine-foreground: #FFFFFF;
+  --color-critical: #B42318;
+  --color-warning: #C98A00;
+}
+
+.dark {
+  --color-paper: #101713;
+  --color-surface: #17201A;
+  --color-ink: #E7ECE6;
+  --color-muted: #9AA69E;
+  --color-rule: #2A352D;
+  --color-pine: #6FB38A;
+  --color-pine-foreground: #101713;
+  --color-critical: #F0857D;
+  --color-warning: #E0A82E;
+}
+
+@layer base {
+  html {
+    font-family: "Public Sans", system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  textarea:-webkit-autofill:hover,
+  textarea:-webkit-autofill:focus,
+  select:-webkit-autofill,
+  select:-webkit-autofill:hover,
+  select:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--color-ink);
+    caret-color: var(--color-ink);
+    -webkit-box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000),
+      0 0 0 1000px var(--color-surface) inset;
+    box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000),
+      0 0 0 1000px var(--color-surface) inset;
+    transition: background-color 9999s ease-in-out 0s;
+  }
+}
